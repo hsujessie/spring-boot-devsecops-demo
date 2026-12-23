@@ -1,0 +1,78 @@
+# `spring-boot-demo` v1 → v2 GitOps 演進計畫
+
+> 本檔為單人 DevOps 實作與驗證的輕量追蹤清單，取代繁重的多人規格表單。每個階段開始前先確認架構決策，實作後於獨立對話逐項驗收並填寫狀態（`PASS` / `FAIL` / `BLOCKED` / `NOT RUN`）。
+
+## 1. 架構決策紀錄（開工前拍板）
+
+| 決策項目 | 選項範例 | 決定結果 | 決定日期 |
+|---|---|---|---|
+| Spring Boot 建置工具與 Java 版本 | Maven (`./mvnw`) / Gradle (`./gradlew`)、Java 17 / 21 | Maven (`./mvnw`, 3.9.16)、Java 26（Spring Boot 4.1.0） | 2026-12-23 |
+| Container Registry | GHCR (`ghcr.io/<owner>/spring-boot-demo`) / Docker Hub / 本機 OrbStack | GHCR (`ghcr.io/hsujessie/spring-boot-devsecops-demo`) | 2026-12-23 |
+| 映像架構支援 | 僅 `linux/arm64` / Multi-arch (`linux/arm64,linux/amd64`) | 僅 `linux/arm64` | 2026-12-23 |
+| 資安掃描阻斷門檻（CI） | Trivy `CRITICAL,HIGH` 阻斷 / 僅 `CRITICAL` 阻斷 | 僅 `CRITICAL` 阻斷 | 2026-12-23 |
+| Secret 管理方式 | 本機手動建立 K8s Secret / Sealed Secrets / External Secrets | 本機手動建立 K8s Secret | 2026-12-23 |
+| Argo CD 同步策略 | Auto-Sync + Prune + Self-Heal / Manual Sync | Auto-Sync + Prune + Self-Heal | 2026-12-23 |
+| Argo CD 追蹤分支與目錄 | `main` 分支 `charts/` 或獨立 `gitops/` 目錄 | `main` 分支獨立 `gitops/` 目錄 | 2026-12-23 |
+| 目標 Kubernetes Namespace | 例如 `spring-boot-demo` | `spring-boot-demo` | 2026-12-23 |
+
+---
+
+## 2. 四階段實作與驗收清單
+
+### 階段 1：容器化（Multi-stage 非 root + ARM64）
+
+- [ ] 新增 `.dockerignore`，排除 `.git/`、`target/` 或 `build/`、本機設定與機密檔。
+- [ ] 建立 Multi-stage `Dockerfile`（Build stage + 精簡 Runtime stage），相容 `linux/arm64`。
+- [ ] 建立並切換至非 root 使用者（`USER` 非 `0`）。
+- [ ] 確認 Spring Boot 健康探針端點（如 `/actuator/health/liveness`、`/actuator/health/readiness`）與容器記憶體參數（如 `-XX:MaxRAMPercentage`）。
+- [ ] **驗收標準**：
+  - 本機 `docker build --platform linux/arm64` 成功。
+  - `docker inspect` 確認架構為 `arm64` 且執行身分非 root。
+  - 啟動容器後健康探針與既有 REST API 行為與改動前一致。
+  - 既有 Spring Boot 單元測試全數 `PASS`。
+
+### 階段 2：Helm Chart 宣告式封裝
+
+- [ ] 建立 `charts/spring-boot-demo/`（`Chart.yaml`、`values.yaml`、`templates/`）。
+- [ ] 定義 `Deployment`、`Service`、`ServiceAccount`，並配置 `livenessProbe`、`readinessProbe`、`resources`（requests / limits）。
+- [ ] 設定 Pod／Container `securityContext`：`runAsNonRoot: true`、`allowPrivilegeEscalation: false`、`capabilities.drop: ["ALL"]`。
+- [ ] 外部化環境組態（`ConfigMap` / `Secret` 引用），`values.yaml` 不含任何明文機密。
+- [ ] **驗收標準**：
+  - `helm lint charts/spring-boot-demo` 無錯誤與警告。
+  - `helm template ... | kube-linter lint -` 通過，無未說明的高風險違規。
+  - `trivy config charts/spring-boot-demo` 符合預設阻斷門檻。
+
+### 階段 3：GitHub Actions CI 與 DevSecOps 掃描
+
+- [ ] 建立 CI Workflow（觸發於 PR 與整合分支推送）：
+  - 執行 Spring Boot 建置與既有單元測試。
+  - 執行 `Semgrep`（SAST）。
+  - 執行 `helm lint` 與 `kube-linter`（K8s／Helm 安全與最佳實務）。
+  - 執行 `Trivy`（檔案系統／設定檔掃描 + 映像弱點掃描）。
+- [ ] 設定映像建置與推送（依決策推送至目標 Registry，附不可變 Tag 如 Git SHA）。
+- [ ] 確認 Workflow 中**不包含**任何 `kubectl apply` 或 `helm upgrade` 直推叢集步驟。
+- [ ] **驗收標準**：
+  - 正常 PR 觸發 CI 全數綠燈。
+  - 負向驗證：刻意引入一項高危設定或違規（於測試分支）確認 CI 會正確攔截失敗。
+
+### 階段 4：OrbStack Kubernetes + Argo CD GitOps Pull 部署
+
+- [ ] 於本機 OrbStack Kubernetes 安裝並確認 Argo CD 就緒。
+- [ ] 建立 `gitops/argocd/` 宣告檔（`Application` / `AppProject`），指向 Git 倉庫的 Chart 與目標版本／分支。
+- [ ] 完成 Pull 同步，確認應用在 OrbStack Kubernetes 正常啟動（`Running` / `Ready`）。
+- [ ] 測試 GitOps 核心行為：
+  - 修改 Git 宣告（如 replica 數或設定）→ Argo CD 自動／手動 Pull 同步生效。
+  - 漂移測試（Drift）：手動以 `kubectl` 改動叢集資源 → 觀察 Argo CD 偵測 OutOfSync 並回復（若啟用 Self-Heal）。
+  - Rollback 測試：透過 Git revert 或 Argo CD 回滾至上一版。
+- [ ] 標記或移除 v1 舊版部署腳本，更新專案 README 說明 v2 操作方式。
+- [ ] **驗收標準**：
+  - Pod 實際以非 root 運行且架構為 `arm64`。
+  - 既有 Spring Boot REST API 於 OrbStack 叢集上回應與 v1 一致。
+
+---
+
+## 3. 驗證紀錄（實測後回填）
+
+| 日期 | 階段 | Commit | 檢查／驗證項目 | 結果（PASS/FAIL/BLOCKED/NOT RUN） | 備註／證據摘要 |
+|---|---|---|---|---|---|
+| YYYY-MM-DD | 階段 1 | - | 範例：Docker ARM64 非 root 建置與 API 測試 | NOT RUN | 待執行 |
