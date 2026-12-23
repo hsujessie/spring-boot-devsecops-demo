@@ -5,6 +5,7 @@ metadata:
   # 使用 Helm Release 名稱動態命名此 Redis Deployment
   # 確保與 Spring Boot 的 Deployment 分開，不會產生名稱衝突
   name: {{ .Release.Name }}-redis
+  namespace: {{ .Release.Namespace }}
   labels:
     app: {{ .Release.Name }}-redis
 spec:
@@ -57,6 +58,7 @@ kind: Service
 metadata:
   # 內部網路 Service 名稱，Spring Boot 可以直接透過 {{ .Release.Name }}-redis-service 連線到此
   name: {{ .Release.Name }}-redis-service
+  namespace: {{ .Release.Namespace }}
 spec:
   selector:
     # 尋找身上貼有 app: {{ .Release.Name }}-redis 標籤的 Pod 進流流量轉發

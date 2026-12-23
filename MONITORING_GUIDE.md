@@ -28,7 +28,7 @@
 ```text
 ┌──────────────────────── Kubernetes 叢集 (Docker Desktop) ────────────────────────┐
 │                                                                                  │
-│  【應用程式命名空間: default】                                                   │
+│  【應用程式命名空間: spring-boot-demo】                                          │
 │   ├── [Spring Boot] (主程式) ──► 暴露 /actuator/prometheus                       │
 │   ├── [Redis] (快取資料庫)                                                       │
 │   ├── [Tunnel] (SSH 反向隧道)                                                    │
@@ -85,9 +85,9 @@
 
 | 參數設定 | 說明 |
 | :--- | :--- |
-| `--namespace monitoring` | 將監控組件與業務應用程式（`default`）實體隔離。 |
+| `--namespace monitoring` | 將監控組件與業務應用程式（`spring-boot-demo`）實體隔離。 |
 | `--set grafana.service.type=LoadBalancer`<br>`--set grafana.service.port=3000` | 自動綁定本地 `3000` 埠，瀏覽器可直接透過 `http://localhost:3000` 存取。 |
-| `--set prometheus...serviceMonitorSelectorNilUsesHelmValues=false` | **關鍵設定**。允許 Prometheus 自動跨命名空間採集 `default` 下的 Spring Boot Actuator 指標。 |
+| `--set prometheus...serviceMonitorSelectorNilUsesHelmValues=false` | **關鍵設定**。允許 Prometheus 自動跨命名空間採集 `spring-boot-demo` 下的 Spring Boot Actuator 指標。 |
 | `--set grafana.adminPassword=admin` | 指定 Grafana 管理員密碼為 `admin`，方便本地開發與展示快速登入。 |
 
 ---

@@ -6,6 +6,8 @@ metadata:
   # 使用 Helm Release 名稱動態命名此 Deployment 資源。
   # 這樣做能確保在同一個 K8s 命名空間內部署多個相同應用程式時，資源名稱不會產生衝突。
   name: {{ .Release.Name }}
+  # 使用 Helm Release 目標命名空間（對應 helm --namespace 或 Argo CD destination.namespace）
+  namespace: {{ .Release.Namespace }}
   labels:
     # 為此 Deployment 資源本身貼上識別標籤，便於日後進行資源篩選、分類與管理。
     app: {{ .Release.Name }}

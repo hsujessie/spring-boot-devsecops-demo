@@ -4,6 +4,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: {{ .Release.Name }}-servicemonitor
+  namespace: {{ .Release.Namespace }}
   labels:
     app: {{ .Release.Name }}
     release: prometheus-stack # 關聯至 kube-prometheus-stack Release

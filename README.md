@@ -64,7 +64,7 @@ spring-boot-demo/
 │                                           ▼ (3. local_deploy.sh / Helm 同步)           │
 │   ┌───────────────────────── Kubernetes 叢集 (Docker Desktop) ────────────────────┐    │
 │   │                                                                               │   │
-│   │ 【應用程式命名空間: default】           【監控命名空間: monitoring】               │   │
+│   │ 【應用程式命名空間: spring-boot-demo】  【監控命名空間: monitoring】               │   │
 │   │  ├── [Spring Boot] (主程式)             ├── [Prometheus] (TSDB 時序庫)          │   │
 │   │  ├── [Redis] (快取資料庫)               ├── [Node Exporter] (主機硬體指標)       │   │
 │   │  ├── [Tunnel] (SSH 反向隧道)            ├── [Kube-State-Metrics] (Pod 狀態指標) │   │
