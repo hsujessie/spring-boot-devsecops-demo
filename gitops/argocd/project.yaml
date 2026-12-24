@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: spring-boot-demo
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Least-privilege GitOps project for spring-boot-demo on OrbStack Kubernetes
+  sourceRepos:
+    - https://github.com/hsujessie/spring-boot-devsecops-demo.git
+  destinations:
+    - namespace: spring-boot-demo
+      server: https://kubernetes.default.svc
+  # Zero cluster-scoped permissions: spring-boot-demo Namespace is created manually beforehand.
+  clusterResourceWhitelist: []
+  # Strictly allow only resources rendered by charts/spring-boot-demo (Secrets are intentionally excluded).
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ServiceAccount
+    - group: apps
+      kind: Deployment
+    - group: monitoring.coreos.com
+      kind: ServiceMonitor

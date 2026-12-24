@@ -1,0 +1,40 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: spring-boot-demo
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: spring-boot-demo
+  sources:
+    - repoURL: https://github.com/hsujessie/spring-boot-devsecops-demo.git
+      targetRevision: main
+      path: charts/spring-boot-demo
+      helm:
+        releaseName: spring-boot-demo
+        valueFiles:
+          - $values/gitops/apps/spring-boot-demo/values-orbstack.yaml
+    - repoURL: https://github.com/hsujessie/spring-boot-devsecops-demo.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: spring-boot-demo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    syncOptions:
+      - Validate=true
+      - ApplyOutOfSyncOnly=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      - CreateNamespace=false
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
