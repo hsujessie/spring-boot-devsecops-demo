@@ -22,11 +22,11 @@
 
 ### 階段 1：容器化（Multi-stage 非 root + ARM64）
 
-- [ ] 新增 `.dockerignore`，排除 `.git/`、`target/`、本機設定與機密檔。
-- [ ] 盤點並升級既有 Multi-stage `Dockerfile`（Build stage + 精簡 Runtime stage），相容 `linux/arm64`。
-- [ ] 建立並切換至非 root 使用者（`USER` 非 `0`）。
-- [ ] 確認 Spring Boot 健康探針端點（如 `/actuator/health/liveness`、`/actuator/health/readiness`）與容器記憶體參數（如 `-XX:MaxRAMPercentage`）。
-- [ ] **驗收標準**：
+- [x] 新增 `.dockerignore`，排除 `.git/`、`target/`、本機設定與機密檔。
+- [x] 盤點並升級既有 Multi-stage `Dockerfile`（Build stage + 精簡 Runtime stage），相容 `linux/arm64`。
+- [x] 建立並切換至非 root 使用者（`USER` 非 `0`）。
+- [x] 確認 Spring Boot 健康探針端點（如 `/actuator/health/liveness`、`/actuator/health/readiness`）與容器記憶體參數（如 `-XX:MaxRAMPercentage`）。
+- [x] **驗收標準**：
   - 本機 `docker build --platform linux/arm64` 成功。
   - `docker inspect` 確認架構為 `arm64` 且執行身分非 root。
   - 啟動容器後健康探針與既有 REST API 行為與改動前一致。
@@ -76,4 +76,6 @@
 
 | 日期 | 階段 | Commit | 檢查／驗證項目 | 結果（PASS/FAIL/BLOCKED/NOT RUN） | 備註／證據摘要 |
 |---|---|---|---|---|---|
-| YYYY-MM-DD | 階段 1 | - | 範例：Docker ARM64 非 root 建置與 API 測試 | NOT RUN | 待執行 |
+| 2026-12-24 | 階段 1 | `2ff0630` | Commit 紅線審查、LF 換行、`./mvnw test`、ARM64 `docker build` & `inspect`、Fail-Fast 5 案負向實測 | PASS | 僅異動 `.dockerignore`/`Dockerfile`/`application.properties` 且皆純 LF；`./mvnw test` 1/1 通過（Java 26.0.2）；映像 `arm64`、`USER 1000:1000`、context `984B`；全缺/單缺/空密碼 5 案皆 `EXIT=1` 並回報缺漏變數名 |
+| 2026-12-24 | 階段 1 | `2ff0630` | 加固容器實機驗證（`--read-only`/`--tmpfs /tmp`/`--cap-drop=ALL`/`no-new-privileges`、探針、`GET /` API、Redis 停機負向測試） | PASS | 容器內 `uid=1000(appuser)`、PID 1 為 `java`、`/app` 唯讀、`/tmp` 可寫、`wget` HEALTHCHECK 通過；Redis 正常時 liveness/readiness 皆 `200 UP`、prometheus `200`、`GET /` 回應 `本站累計造訪次數：1`/`2`；停止 Redis 後 liveness 維持 `200 UP`、readiness 回傳 `503 DOWN`（Lettuce 預設約 60s 逾時）；暫存資源與映像已清空 |
+| 2026-12-24 | 階段 1 | `2ff0630` | 本機 `trivy` 容器映像與檔案系統掃描（參考項目） | BLOCKED | 本機未安裝 `trivy`（`semgrep`、`kube-linter` 亦未安裝） |
