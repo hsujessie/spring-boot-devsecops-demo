@@ -1,6 +1,6 @@
 # `spring-boot-demo` v1 → v2 GitOps 演進計畫
 
-> 本檔為單人 DevOps 實作與驗證的輕量追蹤清單，取代繁重的多人規格表單。每個階段開始前先確認架構決策，實作後於獨立對話逐項驗收並填寫狀態（`PASS` / `FAIL` / `BLOCKED` / `NOT RUN`）。
+> 本檔為 DevOps 實作與驗證的輕量追蹤清單。每個階段開始前先確認架構決策，實作後透過獨立 `sub-agent` 或獨立對話逐項驗收並填寫狀態（`PASS` / `FAIL` / `BLOCKED` / `NOT RUN`）。
 
 ## 1. 架構決策紀錄（開工前拍板）
 
@@ -14,6 +14,7 @@
 | Argo CD 同步策略 | Auto-Sync + Prune + Self-Heal / Manual Sync | Auto-Sync + Prune + Self-Heal | 2026-12-23 |
 | Argo CD 追蹤分支與目錄 | `main` 分支 `charts/` 或獨立 `gitops/` 目錄 | `main` 分支獨立 `gitops/` 目錄 | 2026-12-23 |
 | 目標 Kubernetes Namespace | 例如 `spring-boot-demo` | `spring-boot-demo` | 2026-12-23 |
+| 既有附屬元件處理（Redis / ServiceMonitor / Tunnel） | 保留並加固 / 設成可開關 / 移出 | Redis 於 v2.0.0 保留並加固且設成可開關（`redis.enabled` 預設開啟，預計於 v3.0.0 移出獨立管理）；ServiceMonitor 設成可開關（預設開啟）；Pinggy Tunnel 設成可開關（預設關閉） | 2026-12-24 |
 
 ---
 
@@ -21,8 +22,8 @@
 
 ### 階段 1：容器化（Multi-stage 非 root + ARM64）
 
-- [ ] 新增 `.dockerignore`，排除 `.git/`、`target/` 或 `build/`、本機設定與機密檔。
-- [ ] 建立 Multi-stage `Dockerfile`（Build stage + 精簡 Runtime stage），相容 `linux/arm64`。
+- [ ] 新增 `.dockerignore`，排除 `.git/`、`target/`、本機設定與機密檔。
+- [ ] 盤點並升級既有 Multi-stage `Dockerfile`（Build stage + 精簡 Runtime stage），相容 `linux/arm64`。
 - [ ] 建立並切換至非 root 使用者（`USER` 非 `0`）。
 - [ ] 確認 Spring Boot 健康探針端點（如 `/actuator/health/liveness`、`/actuator/health/readiness`）與容器記憶體參數（如 `-XX:MaxRAMPercentage`）。
 - [ ] **驗收標準**：
@@ -33,18 +34,18 @@
 
 ### 階段 2：Helm Chart 宣告式封裝
 
-- [ ] 建立 `charts/spring-boot-demo/`（`Chart.yaml`、`values.yaml`、`templates/`）。
+- [ ] 盤點並升級既有 `charts/spring-boot-demo/`（`Chart.yaml`、`values.yaml`、`templates/`），保留必要既有元件並依決策加固。
 - [ ] 定義 `Deployment`、`Service`、`ServiceAccount`，並配置 `livenessProbe`、`readinessProbe`、`resources`（requests / limits）。
-- [ ] 設定 Pod／Container `securityContext`：`runAsNonRoot: true`、`allowPrivilegeEscalation: false`、`capabilities.drop: ["ALL"]`。
+- [ ] 設定 Pod／Container `securityContext`：`runAsNonRoot: true`、`allowPrivilegeEscalation: false`、`capabilities.drop: ["ALL"]`、`readOnlyRootFilesystem: true`（掛載 `emptyDir` 至 `/tmp` 或明確宣告的可寫路徑；若有例外須依 `AGENTS.md` 第 2.2 條註解技術原因並由使用者（人）決定）。
 - [ ] 外部化環境組態（`ConfigMap` / `Secret` 引用），`values.yaml` 不含任何明文機密。
 - [ ] **驗收標準**：
   - `helm lint charts/spring-boot-demo` 無錯誤與警告。
-  - `helm template ... | kube-linter lint -` 通過，無未說明的高風險違規。
-  - `trivy config charts/spring-boot-demo` 符合預設阻斷門檻。
+  - `helm template ... | kube-linter lint -` 零違規（若有因套件架構限制無法修正之項目，須於 YAML 註解技術原因並經使用者（人）同意抑制）。
+  - `trivy config charts/spring-boot-demo` 符合第 1 節已拍板阻斷門檻（`CRITICAL` 零違規）。
 
 ### 階段 3：GitHub Actions CI 與 DevSecOps 掃描
 
-- [ ] 建立 CI Workflow（觸發於 PR 與整合分支推送）：
+- [ ] 盤點並升級既有 `.github/workflows/security.yml`（CI Workflow，觸發於 PR 與整合分支推送）：
   - 執行 Spring Boot 建置與既有單元測試。
   - 執行 `Semgrep`（SAST）。
   - 執行 `helm lint` 與 `kube-linter`（K8s／Helm 安全與最佳實務）。
@@ -53,12 +54,12 @@
 - [ ] 確認 Workflow 中**不包含**任何 `kubectl apply` 或 `helm upgrade` 直推叢集步驟。
 - [ ] **驗收標準**：
   - 正常 PR 觸發 CI 全數綠燈。
-  - 負向驗證：刻意引入一項高危設定或違規（於測試分支）確認 CI 會正確攔截失敗。
+  - 負向驗證：刻意引入一項符合第 1 節阻斷門檻之違規（例如 Trivy `CRITICAL` 項目、`kube-linter` 或 `Semgrep` 違規，於測試分支）確認 CI 會正確攔截失敗。
 
 ### 階段 4：OrbStack Kubernetes + Argo CD GitOps Pull 部署
 
 - [ ] 於本機 OrbStack Kubernetes 安裝並確認 Argo CD 就緒。
-- [ ] 建立 `gitops/argocd/` 宣告檔（`Application` / `AppProject`），指向 Git 倉庫的 Chart 與目標版本／分支。
+- [ ] 建立獨立 `gitops/` 目錄（含環境部署設定與 `gitops/argocd/` 的 `Application` / `AppProject`），明確定義 CI 更新映像 Tag 的目標檔案，並由 Argo CD 追蹤 `main` 分支 `gitops/` 目錄。
 - [ ] 完成 Pull 同步，確認應用在 OrbStack Kubernetes 正常啟動（`Running` / `Ready`）。
 - [ ] 測試 GitOps 核心行為：
   - 修改 Git 宣告（如 replica 數或設定）→ Argo CD 自動／手動 Pull 同步生效。

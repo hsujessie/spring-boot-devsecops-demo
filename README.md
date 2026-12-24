@@ -1,6 +1,6 @@
 # ☕️ Spring Boot DevSecOps & Observability
 
-* ☕ **應用架構**：Java 26 + Spring Boot + Redis 快取計數器。
+* ☕ **應用架構**：Java 26 + Spring Boot 4.1.0 + Redis 快取計數器。
 * 🛡️ **DevSecOps**：Semgrep SAST 靜態掃描、Trivy 雙軌 SCA 依賴套件掃描與容器加固。
 * 🔄 **GitOps CI/CD**：GitHub Actions 自動建置與 Helm `values.yaml` 自動版本寫回。
 * 📊 **可觀測性**：Prometheus 指標採集與 Grafana 視覺化監控。
@@ -84,7 +84,7 @@ spring-boot-demo/
 | 端點路徑 | HTTP 方法 | 功能說明 | 備註 |
 | :--- | :--- | :--- | :--- |
 | `/` | `GET` | 首頁，累加 Redis 造訪計數並回傳結果 | 業務邏輯與快取連線驗證 |
-| `/actuator/health` | `GET` | 應用程式健康狀態檢查 (`UP` / `DOWN`) | K8s Liveness/Readiness 探針 |
+| `/actuator/health` | `GET` | 應用程式健康狀態檢查 (`UP` / `DOWN`) | Actuator 健康端點（v1 K8s 探針目前打 `/`，v2 將改為 Liveness/Readiness 探針） |
 | `/actuator/prometheus` | `GET` | Prometheus 格式度量指標數據 | Prometheus 採集與 Grafana 呈現 |
 | `/actuator/info` | `GET` | 應用程式基礎資訊 | Actuator 內建端點 |
 
@@ -108,12 +108,13 @@ helm repo update
 kubectl create namespace monitoring || true
 
 # 安裝/升級 kube-prometheus-stack 套件（自動啟用 ServiceMonitor 跨命名空間採集）
+# 請先於本機終端設定環境變數（勿將密碼寫入版控或使用弱密碼）：export GRAFANA_ADMIN_PASSWORD='<自訂密碼>'
 helm upgrade --install prometheus-stack prometheus-community/kube-prometheus-stack \
   --namespace monitoring \
   --set grafana.service.type=LoadBalancer \
   --set grafana.service.port=3000 \
   --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
-  --set grafana.adminPassword=admin
+  --set grafana.adminPassword="${GRAFANA_ADMIN_PASSWORD:?請先設定 GRAFANA_ADMIN_PASSWORD}"
 ```
 
 ### 3. 應用程式部署與運行
@@ -129,4 +130,4 @@ sdk use java 26.0.2-oracle
 | 2. **發布 Helm Chart** | `helm upgrade --install` | 發布或更新本地 K8s 叢集部署。 |
 | 3. **等待滾動就緒** | `kubectl rollout status` | 同步等待所有 Pod 健康檢查通過。 |
 | 4. **輸出外網網址** | 讀取側車容器 Sidecar 日誌 | 取得 Pinggy 產生的公開 HTTPS 網址。 |
-| 5. **提示監控平台** | 輸出 Grafana 網址 | 提供監控視覺化平台網址 (`localhost:3000`) 與帳密 (`admin`/`admin`)。 |
+| 5. **提示監控平台** | 輸出 Grafana 網址 | 提供監控視覺化平台網址 (`localhost:3000`)（帳號 `admin`，密碼為安裝時透過 `GRAFANA_ADMIN_PASSWORD` 設定的值）。 |

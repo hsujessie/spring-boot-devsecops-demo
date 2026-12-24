@@ -88,7 +88,7 @@
 | `--namespace monitoring` | 將監控組件與業務應用程式（`spring-boot-demo`）實體隔離。 |
 | `--set grafana.service.type=LoadBalancer`<br>`--set grafana.service.port=3000` | 自動綁定本地 `3000` 埠，瀏覽器可直接透過 `http://localhost:3000` 存取。 |
 | `--set prometheus...serviceMonitorSelectorNilUsesHelmValues=false` | **關鍵設定**。允許 Prometheus 自動跨命名空間採集 `spring-boot-demo` 下的 Spring Boot Actuator 指標。 |
-| `--set grafana.adminPassword=admin` | 指定 Grafana 管理員密碼為 `admin`，方便本地開發與展示快速登入。 |
+| `--set grafana.adminPassword="${GRAFANA_ADMIN_PASSWORD}"` | 透過本機環境變數注入 Grafana 管理員密碼（切勿將明文密碼寫入指令檔或版控）。 |
 
 ---
 
