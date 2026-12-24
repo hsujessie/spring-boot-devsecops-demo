@@ -1,128 +1,199 @@
-name: DevSecOps Spring Boot Pipeline
+name: DevSecOps Spring Boot CI
 
 on:
   push:
-    branches: ["main"]
-    paths-ignore:
-      - "README.md"
-      - "DOCKER_K8S_GUIDE.md"
-      - "MONITORING_GUIDE.md"
-      - "charts/spring-boot-demo/values.yaml"
+    branches:
+      - main
   pull_request:
-    branches: ["main"]
-    paths-ignore:
-      - "README.md"
-      - "DOCKER_K8S_GUIDE.md"
-      - "MONITORING_GUIDE.md"
-      - "charts/spring-boot-demo/values.yaml"
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
 
 jobs:
-  build-and-security-scan:
-    name: Build Java & Security Scan
-    runs-on: ubuntu-latest
+  ci-security-scan:
+    name: Test, DevSecOps Scan & ARM64 Build
+    runs-on: ubuntu-24.04-arm
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      image_ref: ${{ steps.image-meta.outputs.image_ref }}
 
     steps:
-      # 1. Checkout 原始碼 (鎖定 Commit SHA 避免供應鏈攻擊)
       - name: 1. Checkout Code
-        uses: actions/checkout@0c366fd6a839edf440554fa01a7085ccba70ac98 # v3.6.0
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      # 1.5 淨化與設定 Docker Hub 使用者名稱
-      - name: 1.5 Setup Docker Hub Username
+      - name: 2. SAST Scan (Semgrep)
         run: |
-          USER_RAW="${{ secrets.DOCKERHUB_USERNAME }}"
-          if [ -z "$USER_RAW" ]; then
-            USER_CLEAN="j9686"
-          else
-            USER_CLEAN=$(echo "$USER_RAW" | tr -d '\r' | xargs | tr '[:upper:]' '[:lower:]')
-          fi
-          echo "DOCKERHUB_USER=$USER_CLEAN" >> $GITHUB_ENV
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/src:ro" \
+            -w /src \
+            semgrep/semgrep:1.190.0 \
+            semgrep scan --config auto --error /src
 
-      # 2. 設定 JDK 26 環境
-      - name: 2. Set up JDK 26
-        uses: actions/setup-java@0ab4596768b603586c0de567f2430c30f5b0d2b0 # v3.13.0
-        with:
-          java-version: "26"
-          distribution: "temurin"
-          cache: maven
-
-      # 3. SAST 原始碼邏輯掃描 (Semgrep)
-      - name: 3. SAST Scan (Semgrep)
-        run: |
-          docker run --rm -v $(pwd):/src returntocorp/semgrep semgrep --config=auto /src
-
-      # 4. SCA 快速掃描 (Trivy for pom.xml — 提供開發端 Fast Feedback)
-      - name: 4. Fast SCA Scan (pom.xml)
+      - name: 3. Filesystem Security Scan (Trivy fs — CRITICAL Gate)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           scan-type: "fs"
-          scan-ref: "pom.xml"
-          severity: "HIGH,CRITICAL"
-          exit-code: "0"
+          scan-ref: "."
+          scanners: "vuln,misconfig,secret"
+          severity: "CRITICAL"
+          exit-code: "1"
 
-      # 5. Maven 自動化建置 (編譯出 target/*.jar)
-      - name: 5. Build Package with Maven
-        run: ./mvnw clean package -DskipTests
+      - name: 4. Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: "v3.16.2"
 
-      # 6. SCA 深度二進位檔掃描 (針對 BOOT-INF/lib 內的 JAR 檔掃描)
-      - name: 6. Deep SCA Scan (BOOT-INF/lib Binary Audit)
+      - name: 5. Helm Lint
+        run: helm lint --strict charts/spring-boot-demo
+
+      - name: 6. Install KubeLinter (v0.8.3 ARM64)
         run: |
-          # 解開 Spring Boot JAR 檔
-          mkdir -p target/extracted-app
-          unzip -q target/*.jar -d target/extracted-app
+          set -euo pipefail
+          mkdir -p "${HOME}/.local/bin"
+          curl -fsSL \
+            -o "${HOME}/.local/bin/kube-linter" \
+            "https://github.com/stackrox/kube-linter/releases/download/v0.8.3/kube-linter-linux_arm64"
+          chmod +x "${HOME}/.local/bin/kube-linter"
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
 
-      - name: 6b. Run Trivy on Extracted BOOT-INF/lib
+      - name: 7. Helm Template & KubeLinter Check
+        run: |
+          set -euo pipefail
+          kube-linter version
+          # Default in-cluster hardened Redis + ServiceMonitor
+          helm template spring-boot-demo charts/spring-boot-demo | kube-linter lint -
+          # External Redis variant (non-secret CI placeholder values for Fail-Fast checks)
+          helm template spring-boot-demo charts/spring-boot-demo \
+            --set redis.enabled=false \
+            --set redis.external.host=redis.ci.internal \
+            --set redis.external.port=6379 \
+            --set serviceMonitor.enabled=false | kube-linter lint -
+          # Optional Pinggy tunnel sidecar variant
+          helm template spring-boot-demo charts/spring-boot-demo \
+            --set tunnel.enabled=true | kube-linter lint -
+
+      - name: 8. Helm Chart Config Scan (Trivy config — CRITICAL Gate)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
-          scan-type: "rootfs"
-          scan-ref: "./target/extracted-app/BOOT-INF/lib"
-          severity: "HIGH,CRITICAL"
-          exit-code: "0"
+          scan-type: "config"
+          scan-ref: "charts/spring-boot-demo"
+          severity: "CRITICAL"
+          exit-code: "1"
 
-      # ───【 第二階段：容器安全與發布 】───
-      # 7. 建置 Docker 映像檔
-      - name: 7. Build Docker Image
+      - name: 9. Set up JDK 26
+        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
+        with:
+          java-version: "26"
+          distribution: "temurin"
+          cache: "maven"
+
+      - name: 10. Run Spring Boot Build & Unit Tests
         run: |
-          docker build -t ${{ env.DOCKERHUB_USER }}/spring-boot-demo-app:${{ github.sha }} -t ${{ env.DOCKERHUB_USER }}/spring-boot-demo-app:latest .
+          set -euo pipefail
+          EPHEMERAL_TEST_REDIS_SECRET="$(openssl rand -hex 16)"
+          echo "::add-mask::${EPHEMERAL_TEST_REDIS_SECRET}"
+          REDIS_HOST="127.0.0.1" \
+          REDIS_PORT="6379" \
+          REDIS_PASSWORD="${EPHEMERAL_TEST_REDIS_SECRET}" \
+          ./mvnw test
 
-      # 8. 容器映像檔掃描 (Trivy for Container OS & Base Image)
-      - name: 8. Container Image Scan (Trivy)
+      - name: 11. Resolve GHCR Image Reference
+        id: image-meta
+        run: |
+          set -euo pipefail
+          REPO_LOWER=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          IMAGE_NAME="ghcr.io/${REPO_LOWER}"
+          IMAGE_TAG="sha-${GITHUB_SHA}"
+          IMAGE_REF="${IMAGE_NAME}:${IMAGE_TAG}"
+          echo "IMAGE_NAME=${IMAGE_NAME}" >> "${GITHUB_ENV}"
+          echo "IMAGE_TAG=${IMAGE_TAG}" >> "${GITHUB_ENV}"
+          echo "IMAGE_REF=${IMAGE_REF}" >> "${GITHUB_ENV}"
+          echo "image_ref=${IMAGE_REF}" >> "${GITHUB_OUTPUT}"
+          echo "Resolved immutable image ref: ${IMAGE_REF}"
+
+      - name: 12. Build ARM64 Container Image
+        run: docker build --platform linux/arm64 -t "${IMAGE_REF}" .
+
+      - name: 13. Verify ARM64 Architecture & Non-Root User
+        run: |
+          set -euo pipefail
+          ARCH=$(docker inspect --format '{{.Architecture}}' "${IMAGE_REF}")
+          USER_CFG=$(docker inspect --format '{{.Config.User}}' "${IMAGE_REF}")
+          echo "Built image: ${IMAGE_REF} (arch=${ARCH}, user=${USER_CFG})"
+          if [ "${ARCH}" != "arm64" ]; then
+            echo "ERROR: Expected linux/arm64 architecture, got '${ARCH}'" >&2
+            exit 1
+          fi
+          if [ -z "${USER_CFG}" ] || [ "${USER_CFG}" = "0" ] || [ "${USER_CFG}" = "root" ] || [ "${USER_CFG}" = "0:0" ]; then
+            echo "ERROR: Container must run as non-root user, got '${USER_CFG}'" >&2
+            exit 1
+          fi
+
+      - name: 14. Container Image Scan (Trivy image — CRITICAL Gate)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           scan-type: "image"
-          image-ref: "${{ env.DOCKERHUB_USER }}/spring-boot-demo-app:${{ github.sha }}"
-          severity: "HIGH,CRITICAL"
-          exit-code: "0"
+          image-ref: "${{ env.IMAGE_REF }}"
+          severity: "CRITICAL"
+          exit-code: "1"
 
-      # 9. 登入 Docker Hub (僅在推送到 main 分支時執行)
-      - name: 9. Login to Docker Hub
+      - name: 15. Save Verified ARM64 Image Archive (main push only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v3
+        run: docker save -o /tmp/spring-boot-demo-arm64.tar "${IMAGE_REF}"
+
+      - name: 16. Upload Verified ARM64 Image Artifact (main push only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          username: ${{ env.DOCKERHUB_USER }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          name: verified-arm64-image
+          path: /tmp/spring-boot-demo-arm64.tar
+          retention-days: 1
 
-      # 10. 推送 Docker 映像檔至 Docker Hub (僅在推送到 main 分支時執行)
-      - name: 10. Push Docker Image to Docker Hub
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  push-ghcr:
+    name: Push Verified ARM64 Image to GHCR
+    needs: ci-security-scan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: 1. Download Verified ARM64 Image Artifact
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e # v4.1.7
+        with:
+          name: verified-arm64-image
+          path: /tmp
+
+      - name: 2. Load Verified ARM64 Image
+        run: docker load -i /tmp/spring-boot-demo-arm64.tar
+
+      - name: 3. Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 4. Push Immutable ARM64 Image to GHCR
+        env:
+          IMAGE_REF: ${{ needs.ci-security-scan.outputs.image_ref }}
         run: |
-          docker push ${{ env.DOCKERHUB_USER }}/spring-boot-demo-app:${{ github.sha }}
-          docker push ${{ env.DOCKERHUB_USER }}/spring-boot-demo-app:latest
-
-      # 11. 自動更新 Helm values.yaml 映像檔 Tag 並寫回 (僅在推送到 main 分支時執行 — GitOps)
-      - name: 11. Update values.yaml & Git Push
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          # 使用 sed 動態替換 values.yaml 中的 image.tag 欄位
-          sed -i 's|tag:.*|tag: "${{ github.sha }}"|g' charts/spring-boot-demo/values.yaml
-
-          # 設定 Git 資訊並提交推回
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add charts/spring-boot-demo/values.yaml
-          git commit -m "chore(deploy): update deployment image tag to ${{ github.sha }} [skip ci]"
-          git pull --rebase origin ${{ github.ref_name }}
-          git push
+          set -euo pipefail
+          docker push "${IMAGE_REF}"
+          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGE_REF}")
+          {
+            echo "### GHCR Image Published (\`linux/arm64\`)"
+            echo "- **Image**: \`${IMAGE_REF}\`"
+            echo "- **Digest**: \`${DIGEST}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"

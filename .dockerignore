@@ -1,0 +1,43 @@
+# Version control & CI/CD metadata
+.git
+.gitignore
+.gitattributes
+.github
+.agents
+
+# Build outputs
+target/
+
+# Deployment manifests & documentation
+charts/
+gitops/
+docs/
+*.md
+local_deploy.sh
+Dockerfile*
+.dockerignore
+docker-compose*.yml
+
+# IDE & OS temporary files
+.DS_Store
+.idea
+*.iws
+*.iml
+*.ipr
+.vscode
+.classpath
+.project
+.settings
+.apt_generated
+.factorypath
+
+# Local environment & secret files
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.p12
+*.jks
+kubeconfig*
+*secret*

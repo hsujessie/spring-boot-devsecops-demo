@@ -1,19 +1,47 @@
-# Default values for spring-boot-demo.
-# This is a YAML-formatted file.
-# Declare variables to be passed into your templates.
+# Default values for spring-boot-demo (v2 GitOps).
+# All secrets MUST be injected via manually created Kubernetes Secrets; never put plaintext passwords here.
 
 replicaCount: 2
 
 image:
-  repository: j9686/spring-boot-demo-app
+  repository: ghcr.io/hsujessie/spring-boot-devsecops-demo
   pullPolicy: IfNotPresent
-  # Overrides the image tag whose default is the chart appVersion.
-  tag: "1296c126fee0f35b3fc4a5fd46a6b02fd2c9a2da"
+  # Overrides the image tag whose default is the chart appVersion (never use :latest).
+  tag: ""
+
+# Optional imagePullSecrets for private Container Registry (e.g. [{ name: ghcr-pull-secret }])
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  automount: false
+  annotations: {}
+  name: ""
 
 service:
   type: LoadBalancer
   port: 8080
   targetPort: 8080
+
+probes:
+  startup:
+    path: /actuator/health/liveness
+    initialDelaySeconds: 10
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 12
+  liveness:
+    path: /actuator/health/liveness
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    path: /actuator/health/readiness
+    initialDelaySeconds: 15
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
 
 resources:
   limits:
@@ -29,7 +57,82 @@ securityContext:
     runAsUser: 1000
     runAsGroup: 1000
     fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
   container:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+
+redis:
+  # v2.0.0 retains an in-cluster hardened Redis by default; set false to use an external Redis.
+  enabled: true
+  image:
+    repository: redis
+    tag: "7.4-alpine"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 6379
+  # Required when redis.enabled is false (Fail-Fast if omitted).
+  external:
+    host: ""
+    port: 6379
+  # Reference to an existing manually created Kubernetes Secret containing the Redis password.
+  auth:
+    existingSecret: "spring-boot-demo-redis-secret"
+    existingSecretPasswordKey: "redis-password"
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  securityContext:
+    pod:
+      runAsNonRoot: true
+      runAsUser: 999
+      runAsGroup: 999
+      fsGroup: 999
+      seccompProfile:
+        type: RuntimeDefault
+    container:
+      runAsNonRoot: true
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+
+serviceMonitor:
+  enabled: true
+  interval: 15s
+  scrapeTimeout: 10s
+  additionalLabels:
+    release: prometheus-stack
+
+tunnel:
+  # Optional Pinggy external tunnel sidecar (disabled by default in v2).
+  enabled: false
+  image:
+    repository: alpine/git
+    tag: "v2.47.2"
+    pullPolicy: IfNotPresent
+  resources:
+    limits:
+      cpu: 100m
+      memory: 64Mi
+    requests:
+      cpu: 50m
+      memory: 32Mi
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
     capabilities:
