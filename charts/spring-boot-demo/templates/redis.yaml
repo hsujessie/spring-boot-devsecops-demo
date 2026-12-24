@@ -36,7 +36,7 @@ spec:
               umask 077
               escaped=$(printf '%s' "$REDIS_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')
               printf 'requirepass "%s"\n' "$escaped" > /tmp/redis.conf
-              exec redis-server /tmp/redis.conf --dir /data
+              exec redis-server /tmp/redis.conf --dir /data --port {{ .Values.redis.service.port }}
           ports:
             - name: redis
               containerPort: {{ .Values.redis.service.port }}
@@ -62,7 +62,7 @@ spec:
               command:
                 - /bin/sh
                 - -ec
-                - REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping | grep -q PONG
+                - REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p {{ .Values.redis.service.port }} ping | grep -q PONG
             initialDelaySeconds: 15
             periodSeconds: 10
             timeoutSeconds: 3
@@ -72,7 +72,7 @@ spec:
               command:
                 - /bin/sh
                 - -ec
-                - REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping | grep -q PONG
+                - REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p {{ .Values.redis.service.port }} ping | grep -q PONG
             initialDelaySeconds: 5
             periodSeconds: 5
             timeoutSeconds: 3

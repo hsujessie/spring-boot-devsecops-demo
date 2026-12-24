@@ -97,7 +97,7 @@ spec:
           resources:
             {{- toYaml .Values.tunnel.resources | nindent 12 }}
           volumeMounts:
-            - name: tmp-volume
+            - name: tunnel-tmp
               mountPath: /tmp
           securityContext:
             {{- toYaml .Values.tunnel.securityContext | nindent 12 }}
@@ -106,3 +106,8 @@ spec:
         - name: tmp-volume
           emptyDir:
             sizeLimit: 64Mi
+        {{- if .Values.tunnel.enabled }}
+        - name: tunnel-tmp
+          emptyDir:
+            sizeLimit: 16Mi
+        {{- end }}
