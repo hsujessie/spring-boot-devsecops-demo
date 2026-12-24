@@ -18,8 +18,9 @@ FROM eclipse-temurin:26-jre-alpine
 
 WORKDIR /app
 
-# 建立非 root 專用帳號與群組（明確 UID/GID 1000，對齊 K8s SecurityContext），並寫入唯讀 Fail-Fast 啟動入口
-RUN addgroup -g 1000 -S appgroup && adduser -u 1000 -S appuser -G appgroup \
+# 套用 Alpine 資安套件修補、建立非 root 專用帳號與群組（明確 UID/GID 1000，對齊 K8s SecurityContext），並寫入唯讀 Fail-Fast 啟動入口
+RUN apk upgrade --no-cache \
+ && addgroup -g 1000 -S appgroup && adduser -u 1000 -S appuser -G appgroup \
  && printf '%s\n' \
     '#!/bin/sh' \
     'set -eu' \
