@@ -58,15 +58,15 @@
 
 ### 階段 4：OrbStack Kubernetes + Argo CD GitOps Pull 部署
 
-- [ ] 於本機 OrbStack Kubernetes 安裝並確認 Argo CD 就緒。
-- [ ] 建立獨立 `gitops/` 目錄（含環境部署設定與 `gitops/argocd/` 的 `Application` / `AppProject`），明確定義 CI 更新映像 Tag 的目標檔案，並由 Argo CD 追蹤 `main` 分支 `gitops/` 目錄。
-- [ ] 完成 Pull 同步，確認應用在 OrbStack Kubernetes 正常啟動（`Running` / `Ready`）。
-- [ ] 測試 GitOps 核心行為：
+- [x] 於本機 OrbStack Kubernetes 安裝並確認 Argo CD 就緒。
+- [x] 建立獨立 `gitops/` 目錄（含環境部署設定與 `gitops/argocd/` 的 `Application` / `AppProject`），明確定義 CI 更新映像 Tag 的目標檔案，並由 Argo CD 追蹤 `main` 分支 `gitops/` 目錄。
+- [x] 完成 Pull 同步，確認應用在 OrbStack Kubernetes 正常啟動（`Running` / `Ready`）。
+- [x] 測試 GitOps 核心行為：
   - 修改 Git 宣告（如 replica 數或設定）→ Argo CD 自動／手動 Pull 同步生效。
   - 漂移測試（Drift）：手動以 `kubectl` 改動叢集資源 → 觀察 Argo CD 偵測 OutOfSync 並回復（若啟用 Self-Heal）。
   - Rollback 測試：透過 Git revert 或 Argo CD 回滾至上一版。
-- [ ] 標記或移除 v1 舊版部署腳本，更新專案 README 說明 v2 操作方式。
-- [ ] **驗收標準**：
+- [x] 標記或移除 v1 舊版部署腳本，更新專案 README 說明 v2 操作方式。
+- [x] **驗收標準**：
   - Pod 實際以非 root 運行且架構為 `arm64`。
   - 既有 Spring Boot REST API 於 OrbStack 叢集上回應與 v1 一致。
 
@@ -86,3 +86,5 @@
 | 2026-12-24 | 階段 3 | `987b6cd` / `12f6108` | GitHub Actions PR #1 實跑正向驗證（Run #25 CRITICAL 漏洞攔截 → 修補後 Run #26 全綠） | PASS | Run #25 (`51540043317`, `987b6cd`) 於 Step 14 Trivy `image` 攔截 11 項 CRITICAL CVE（Alpine `brotli-libs` 1 + JAR `netty`/`tomcat`/`spring-webmvc` 10）Exit 1；修補為 Spring Boot `4.1.4`＋`apk upgrade` 後 Run #26 (`51547147387`, `12f6108`) Steps 1–14 全數 PASS（`2m 10s`：Semgrep 0、Trivy fs/config/image 皆 0 CRITICAL、helm lint 0 failed、KubeLinter 3 案 0 errors、單測 1/1、`arch=arm64`/`user=1000:1000`），Steps 15–16 與 `push-ghcr` 於 PR 正確略過 |
 | 2026-12-24 | 階段 3 | `473e9ed` | GitHub Actions Draft PR #2 負向驗證（刻意引入 `privileged: true` 並確認 CI 攔截與清理） | PASS | Run #27 (`51548684091`, Draft PR #2) 於 Step 7 `KubeLinter 0.8.3` 以 Exit 1 攔截 2 項違規（`privilege-escalation-container`、`privileged-container`），Steps 8–16 與 `push-ghcr` 全部略過；Draft PR #2 已確認 Closed 未合併 |
 | 2026-12-24 | 階段 3 | `12f6108` | `push-ghcr` 實際推送不可變 ARM64 映像至 GHCR（需合併 PR #1 至 `main` 觸發） | NOT RUN | PR #1 尚未合併至 `main`，僅完成 `push-ghcr` YAML 靜態審查（`packages: write` 隔離、驗證產物 artifact 傳遞、`sha-<GITHUB_SHA>` Tag）；待合併 `main` 實跑成功後再補驗並勾選推送項目 |
+| 2026-12-24 | 階段 4 | `34e2260` | Commit 範圍／5 條紅線／LF 與零機密審查、`helm lint --strict`＋`helm template`、`kube-linter` v0.8.3、`trivy fs`（`CRITICAL`）、Java 26 `./mvnw test` | PASS | 僅異動 `gitops/` 3 檔與 3 份文件並移除 `local_deploy.sh`，全數純 LF、`src/` 零異動、零明文機密與抑制標記；`AppProject` 排除 `Secret`、`application.yaml` 版控固定 `targetRevision: main`；`helm lint --strict`（預設與 `values-orbstack.yaml`）皆 0 failed、`helm template` 渲染 7 項資源；`kube-linter` 0.8.3 `No lint errors found!`；`trivy fs`（唯讀掛載本機 `~/.m2`、`--exit-code 1`）10 項目標皆 0 CRITICAL；Java 26 `./mvnw test` 1/1 通過 |
+| 2026-12-24 | 階段 4 | `34e2260` | OrbStack 三命名空間實機狀態、ARM64／非 root／唯讀根目錄 `kubectl exec`、IPv4 `127.0.0.1:8080` REST API 與探針、Grafana／Prometheus 監控、Argo CD `status.history` 與 Drift Self-Heal 軌跡 | PASS | Context `orbstack`（`arm64`）；`argocd`（v3.6.7, 7/7）、`monitoring`（6/6）、`spring-boot-demo`（應用 2/2、Redis 1/1）全數 `Running`（0 restarts），`spring-boot-demo-redis-secret`（key: `redis-password`）就緒；`kubectl exec` 確認應用 `aarch64`/`uid=1000`、Redis `aarch64`/`uid=999` 且根目錄唯讀；避開本機 IPv6 `::1:8080` 既有 Java 程序以 IPv4 驗證 `GET /` 回應 `本站累計造訪次數：5`/`6`（`200`）、liveness/readiness `200 UP`、prometheus `200`；Grafana `localhost:3000/api/health` `200 ok`（v13.4.1）、Prometheus Active Targets `15/15 up`（含 2 顆應用 Pod）；Argo CD（叢集依方案 5-1 暫追蹤 `feature/v2-argocd-gitops`）呈 `Synced`/`Healthy`，`status.history` 與 controller 日誌實證 `3c530c4`→`4d7eb57`（scale 3）→`11:29:40Z` Drift `SelfHealAttemptsCount:2`→`34e2260`（revert 2） |
