@@ -15,9 +15,8 @@ replicaCount: 2
 image:
   repository: ghcr.io/hsujessie/spring-boot-devsecops-demo
   pullPolicy: IfNotPresent
-  # Immutable image tag (aligned with Stage 3 CI `sha-${GITHUB_SHA}` format).
-  # After merging to `main`, update this field to the GHCR tag published by GitHub Actions.
-  tag: "sha-12f6108f7eafc475cf3ead44d63fd8676bca9605"
+  # Immutable image tag published to GHCR by `.github/workflows/security.yml` (`sha-${GITHUB_SHA}`).
+  tag: "sha-ed2dd61b78df159a5816796ff2b3b03c2e458673"
 
 # Public GHCR package requires no imagePullSecrets.
 # If switched to private in the future, create `ghcr-pull-secret` manually and reference it here.
