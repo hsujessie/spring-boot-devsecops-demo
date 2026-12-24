@@ -6,7 +6,7 @@
 
 | 決策項目 | 選項範例 | 決定結果 | 決定日期 |
 |---|---|---|---|
-| Spring Boot 建置工具與 Java 版本 | Maven (`./mvnw`) / Gradle (`./gradlew`)、Java 17 / 21 | Maven (`./mvnw`, 3.9.16)、Java 26（Spring Boot 4.1.0） | 2026-12-23 |
+| Spring Boot 建置工具與 Java 版本 | Maven (`./mvnw`) / Gradle (`./gradlew`)、Java 17 / 21 | Maven (`./mvnw`, 3.9.16)、Java 26（Spring Boot 4.1.4，原 4.1.0 因階段 3 Trivy CRITICAL 漏洞修補升級） | 2026-12-24 |
 | Container Registry | GHCR (`ghcr.io/<owner>/spring-boot-demo`) / Docker Hub / 本機 OrbStack | GHCR (`ghcr.io/hsujessie/spring-boot-devsecops-demo`) | 2026-12-23 |
 | 映像架構支援 | 僅 `linux/arm64` / Multi-arch (`linux/arm64,linux/amd64`) | 僅 `linux/arm64` | 2026-12-23 |
 | 資安掃描阻斷門檻（CI） | Trivy `CRITICAL,HIGH` 阻斷 / 僅 `CRITICAL` 阻斷 | 僅 `CRITICAL` 阻斷 | 2026-12-23 |
@@ -45,14 +45,14 @@
 
 ### 階段 3：GitHub Actions CI 與 DevSecOps 掃描
 
-- [ ] 盤點並升級既有 `.github/workflows/security.yml`（CI Workflow，觸發於 PR 與整合分支推送）：
+- [x] 盤點並升級既有 `.github/workflows/security.yml`（CI Workflow，觸發於 PR 與整合分支推送）：
   - 執行 Spring Boot 建置與既有單元測試。
   - 執行 `Semgrep`（SAST）。
   - 執行 `helm lint` 與 `kube-linter`（K8s／Helm 安全與最佳實務）。
   - 執行 `Trivy`（檔案系統／設定檔掃描 + 映像弱點掃描）。
 - [ ] 設定映像建置與推送（依決策推送至目標 Registry，附不可變 Tag 如 Git SHA）。
-- [ ] 確認 Workflow 中**不包含**任何 `kubectl apply` 或 `helm upgrade` 直推叢集步驟。
-- [ ] **驗收標準**：
+- [x] 確認 Workflow 中**不包含**任何 `kubectl apply` 或 `helm upgrade` 直推叢集步驟。
+- [x] **驗收標準**：
   - 正常 PR 觸發 CI 全數綠燈。
   - 負向驗證：刻意引入一項符合第 1 節阻斷門檻之違規（例如 Trivy `CRITICAL` 項目、`kube-linter` 或 `Semgrep` 違規，於測試分支）確認 CI 會正確攔截失敗。
 
@@ -82,3 +82,7 @@
 | 2026-12-24 | 階段 2 | `d6b1473` | Commit 紅線／LF 格式審查、`helm lint --strict`、`helm template` 正向 3 案與 Fail-Fast 負向 4 案、`./mvnw test` | PASS | 僅異動 `charts/spring-boot-demo/` 9 檔且全純 LF、零明文機密與抑制註解；`helm lint --strict` 0 failed；預設／外部 Redis＋停用 ServiceMonitor／啟用 Tunnel＋imagePullSecrets 渲染正確；缺 Secret 名／Key／外部 Redis Host／Port 4 案皆 Fail-Fast；`./mvnw test` 1/1 通過（Java 26.0.2） |
 | 2026-12-24 | 階段 2 | `d6b1473` | Docker 官方 `kube-linter`（3 種渲染輸出）、`trivy config`（`CRITICAL` 門檻＋`HIGH,CRITICAL` 報告）與 `redis:7.4-alpine` 加固容器實測 | PASS | `kube-linter` 0.8.3 三案皆 `No lint errors found!`；`trivy config` `CRITICAL`（`--exit-code 1`）與 `HIGH,CRITICAL` 皆 0 違規（Chart 6 模板與渲染檔皆 0）；`redis:7.4-alpine` 於 `--read-only`/`--user 999:999`/`--cap-drop=ALL`/`no-new-privileges` 下一般與含 `"`/`\`/`$`/`'`/空白密碼均正常啟動、`/tmp/redis.conf` 權限 `600`、`REDISCLI_AUTH` 探針通過、無密碼 `NOAUTH`/錯密碼 `WRONGPASS`、未設或空密碼皆 Exit 1 Fail-Fast |
 | 2026-12-24 | 階段 2（延伸補強） | `194756c` | Commit 範圍與 LF 格式審查、`helm lint --strict`、`helm template` 三案（預設／自訂 Redis 埠 `6380`／啟用 Tunnel 獨立 `tunnel-tmp`）、官方 `kube-linter`＋`trivy config` 掃描、`redis:7.4-alpine` (`--port 6380`) 與 `alpine/git:v2.47.2` 加固容器實測、`./mvnw test` 回歸 | PASS | 僅異動 `templates/deployment.yaml` 與 `templates/redis.yaml`，Chart 9 檔純 LF、零明文機密與抑制註解；`helm lint --strict` 0 failed；`redis.service.port=6380` 於 ConfigMap/Service/containerPort/`--port`/雙探針 6 處一致；`tunnel.enabled=true` 掛獨立 `tunnel-tmp` (`16Mi`)、預設不宣告；`kube-linter` 0.8.3 三案皆 `No lint errors found!`、`trivy config` (`CRITICAL` 與 `HIGH,CRITICAL`) 6 模板皆 0 違規；加固 `redis:7.4-alpine` `--port 6380` 驗證 `PONG`/`NOAUTH`/`6379` 拒連、加固 `alpine/git:v2.47.2` 驗證 `uid=65534`/根唯讀/`/tmp` 可寫/內建 OpenSSH 9.9p2；`./mvnw test` 1/1 通過（Java 26.0.2） |
+| 2026-12-24 | 階段 3 | `12f6108` | Commit 範圍／紅線／LF 格式審查、`.github/workflows/security.yml` 靜態資安審查、本機 `./mvnw test`（Java 26 / Spring Boot 4.1.4）與 `helm lint --strict` | PASS | 僅異動 `security.yml`/`Dockerfile`/`pom.xml` 且皆純 LF、`src/` 零異動、零明文機密／抑制標記／`kubectl apply`/`helm upgrade`；Actions 全數 40 碼 SHA 釘選、最小權限隔離、`ubuntu-24.04-arm`；本機 `./mvnw test` 1/1 通過、`helm lint --strict` 0 failed；`test/ci-negative-check` 本機與遠端分支已清除（唯讀離線沙盒未執行 `git ls-remote`） |
+| 2026-12-24 | 階段 3 | `987b6cd` / `12f6108` | GitHub Actions PR #1 實跑正向驗證（Run #25 CRITICAL 漏洞攔截 → 修補後 Run #26 全綠） | PASS | Run #25 (`51540043317`, `987b6cd`) 於 Step 14 Trivy `image` 攔截 11 項 CRITICAL CVE（Alpine `brotli-libs` 1 + JAR `netty`/`tomcat`/`spring-webmvc` 10）Exit 1；修補為 Spring Boot `4.1.4`＋`apk upgrade` 後 Run #26 (`51547147387`, `12f6108`) Steps 1–14 全數 PASS（`2m 10s`：Semgrep 0、Trivy fs/config/image 皆 0 CRITICAL、helm lint 0 failed、KubeLinter 3 案 0 errors、單測 1/1、`arch=arm64`/`user=1000:1000`），Steps 15–16 與 `push-ghcr` 於 PR 正確略過 |
+| 2026-12-24 | 階段 3 | `473e9ed` | GitHub Actions Draft PR #2 負向驗證（刻意引入 `privileged: true` 並確認 CI 攔截與清理） | PASS | Run #27 (`51548684091`, Draft PR #2) 於 Step 7 `KubeLinter 0.8.3` 以 Exit 1 攔截 2 項違規（`privilege-escalation-container`、`privileged-container`），Steps 8–16 與 `push-ghcr` 全部略過；Draft PR #2 已確認 Closed 未合併 |
+| 2026-12-24 | 階段 3 | `12f6108` | `push-ghcr` 實際推送不可變 ARM64 映像至 GHCR（需合併 PR #1 至 `main` 觸發） | NOT RUN | PR #1 尚未合併至 `main`，僅完成 `push-ghcr` YAML 靜態審查（`packages: write` 隔離、驗證產物 artifact 傳遞、`sha-<GITHUB_SHA>` Tag）；待合併 `main` 實跑成功後再補驗並勾選推送項目 |
