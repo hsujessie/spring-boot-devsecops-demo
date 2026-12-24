@@ -34,11 +34,11 @@
 
 ### 階段 2：Helm Chart 宣告式封裝
 
-- [ ] 盤點並升級既有 `charts/spring-boot-demo/`（`Chart.yaml`、`values.yaml`、`templates/`），保留必要既有元件並依決策加固。
-- [ ] 定義 `Deployment`、`Service`、`ServiceAccount`，並配置 `livenessProbe`、`readinessProbe`、`resources`（requests / limits）。
-- [ ] 設定 Pod／Container `securityContext`：`runAsNonRoot: true`、`allowPrivilegeEscalation: false`、`capabilities.drop: ["ALL"]`、`readOnlyRootFilesystem: true`（掛載 `emptyDir` 至 `/tmp` 或明確宣告的可寫路徑；若有例外須依 `AGENTS.md` 第 2.2 條註解技術原因並由使用者（人）決定）。
-- [ ] 外部化環境組態（`ConfigMap` / `Secret` 引用），`values.yaml` 不含任何明文機密。
-- [ ] **驗收標準**：
+- [x] 盤點並升級既有 `charts/spring-boot-demo/`（`Chart.yaml`、`values.yaml`、`templates/`），保留必要既有元件並依決策加固。
+- [x] 定義 `Deployment`、`Service`、`ServiceAccount`，並配置 `livenessProbe`、`readinessProbe`、`resources`（requests / limits）。
+- [x] 設定 Pod／Container `securityContext`：`runAsNonRoot: true`、`allowPrivilegeEscalation: false`、`capabilities.drop: ["ALL"]`、`readOnlyRootFilesystem: true`（掛載 `emptyDir` 至 `/tmp` 或明確宣告的可寫路徑；若有例外須依 `AGENTS.md` 第 2.2 條註解技術原因並由使用者（人）決定）。
+- [x] 外部化環境組態（`ConfigMap` / `Secret` 引用），`values.yaml` 不含任何明文機密。
+- [x] **驗收標準**：
   - `helm lint charts/spring-boot-demo` 無錯誤與警告。
   - `helm template ... | kube-linter lint -` 零違規（若有因套件架構限制無法修正之項目，須於 YAML 註解技術原因並經使用者（人）同意抑制）。
   - `trivy config charts/spring-boot-demo` 符合第 1 節已拍板阻斷門檻（`CRITICAL` 零違規）。
@@ -79,3 +79,5 @@
 | 2026-12-24 | 階段 1 | `2ff0630` | Commit 紅線審查、LF 換行、`./mvnw test`、ARM64 `docker build` & `inspect`、Fail-Fast 5 案負向實測 | PASS | 僅異動 `.dockerignore`/`Dockerfile`/`application.properties` 且皆純 LF；`./mvnw test` 1/1 通過（Java 26.0.2）；映像 `arm64`、`USER 1000:1000`、context `984B`；全缺/單缺/空密碼 5 案皆 `EXIT=1` 並回報缺漏變數名 |
 | 2026-12-24 | 階段 1 | `2ff0630` | 加固容器實機驗證（`--read-only`/`--tmpfs /tmp`/`--cap-drop=ALL`/`no-new-privileges`、探針、`GET /` API、Redis 停機負向測試） | PASS | 容器內 `uid=1000(appuser)`、PID 1 為 `java`、`/app` 唯讀、`/tmp` 可寫、`wget` HEALTHCHECK 通過；Redis 正常時 liveness/readiness 皆 `200 UP`、prometheus `200`、`GET /` 回應 `本站累計造訪次數：1`/`2`；停止 Redis 後 liveness 維持 `200 UP`、readiness 回傳 `503 DOWN`（Lettuce 預設約 60s 逾時）；暫存資源與映像已清空 |
 | 2026-12-24 | 階段 1 | `2ff0630` | 本機 `trivy` 容器映像與檔案系統掃描（參考項目） | BLOCKED | 本機未安裝 `trivy`（`semgrep`、`kube-linter` 亦未安裝） |
+| 2026-12-24 | 階段 2 | `d6b1473` | Commit 紅線／LF 格式審查、`helm lint --strict`、`helm template` 正向 3 案與 Fail-Fast 負向 4 案、`./mvnw test` | PASS | 僅異動 `charts/spring-boot-demo/` 9 檔且全純 LF、零明文機密與抑制註解；`helm lint --strict` 0 failed；預設／外部 Redis＋停用 ServiceMonitor／啟用 Tunnel＋imagePullSecrets 渲染正確；缺 Secret 名／Key／外部 Redis Host／Port 4 案皆 Fail-Fast；`./mvnw test` 1/1 通過（Java 26.0.2） |
+| 2026-12-24 | 階段 2 | `d6b1473` | Docker 官方 `kube-linter`（3 種渲染輸出）、`trivy config`（`CRITICAL` 門檻＋`HIGH,CRITICAL` 報告）與 `redis:7.4-alpine` 加固容器實測 | PASS | `kube-linter` 0.8.3 三案皆 `No lint errors found!`；`trivy config` `CRITICAL`（`--exit-code 1`）與 `HIGH,CRITICAL` 皆 0 違規（Chart 6 模板與渲染檔皆 0）；`redis:7.4-alpine` 於 `--read-only`/`--user 999:999`/`--cap-drop=ALL`/`no-new-privileges` 下一般與含 `"`/`\`/`$`/`'`/空白密碼均正常啟動、`/tmp/redis.conf` 權限 `600`、`REDISCLI_AUTH` 探針通過、無密碼 `NOAUTH`/錯密碼 `WRONGPASS`、未設或空密碼皆 Exit 1 Fail-Fast |
