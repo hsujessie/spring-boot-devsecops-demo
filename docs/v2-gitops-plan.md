@@ -14,7 +14,7 @@
 | Argo CD 同步策略 | Auto-Sync + Prune + Self-Heal / Manual Sync | Auto-Sync + Prune + Self-Heal | 2026-12-23 |
 | Argo CD 追蹤分支與目錄 | `main` 分支 `charts/` 或獨立 `gitops/` 目錄 | `main` 分支獨立 `gitops/` 目錄 | 2026-12-23 |
 | 目標 Kubernetes Namespace | 例如 `spring-boot-demo` | `spring-boot-demo` | 2026-12-23 |
-| 既有附屬元件處理（Redis / ServiceMonitor / Tunnel） | 保留並加固 / 設成可開關 / 移出 | Redis 於 v2.0.0 保留並加固且設成可開關（`redis.enabled` 預設開啟，預計於 v3.0.0 移出獨立管理）；ServiceMonitor 設成可開關（預設開啟）；Pinggy Tunnel 設成可開關（預設關閉） | 2026-12-24 |
+| 既有附屬元件處理（Redis / ServiceMonitor / Tunnel） | 保留並加固 / 設成可開關 / 移出 | Redis 於 v2.0.0 保留並加固且設成可開關（`redis.enabled` 預設開啟）；ServiceMonitor 設成可開關（預設開啟）；Pinggy Tunnel 設成可開關（預設關閉） | 2026-12-24 |
 
 ---
 
