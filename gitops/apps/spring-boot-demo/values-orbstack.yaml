@@ -10,7 +10,7 @@
 #   2. Secret `spring-boot-demo-redis-secret` (key: `redis-password`) created manually in `spring-boot-demo`.
 #   3. `kube-prometheus-stack` installed in `monitoring` Namespace (provides `ServiceMonitor` CRD).
 
-replicaCount: 2
+replicaCount: 3
 
 image:
   repository: ghcr.io/hsujessie/spring-boot-devsecops-demo
