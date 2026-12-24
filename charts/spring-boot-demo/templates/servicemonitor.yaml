@@ -1,18 +1,21 @@
-# 宣告 Prometheus Operator 的 ServiceMonitor 自訂資源定義 (Custom Resource Definition, CRD)
-# 供 monitoring 命名空間中的 Prometheus 自動探索並採集 Spring Boot Actuator 指標
+{{- if .Values.serviceMonitor.enabled -}}
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: {{ .Release.Name }}-servicemonitor
   namespace: {{ .Release.Namespace }}
   labels:
-    app: {{ .Release.Name }}
-    release: prometheus-stack # 關聯至 kube-prometheus-stack Release
+    {{- include "spring-boot-demo.labels" . | nindent 4 }}
+    {{- with .Values.serviceMonitor.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
 spec:
   selector:
     matchLabels:
-      app: {{ .Release.Name }}
+      {{- include "spring-boot-demo.selectorLabels" . | nindent 6 }}
   endpoints:
     - port: http
       path: /actuator/prometheus
-      interval: 15s
+      interval: {{ .Values.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.serviceMonitor.scrapeTimeout }}
+{{- end }}

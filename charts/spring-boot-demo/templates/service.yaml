@@ -1,28 +1,21 @@
-# 宣告 Kubernetes API 版本及資源種類
 apiVersion: v1
-# 在k8s中，用 Service 來管理 Pod 的流量入口
 kind: Service
 metadata:
-  # 使用 Helm Release 名稱並加上「-service」後綴來命名此 Service 資源。
-  # 這樣做能確保 Service 的名稱能與對應的 Deployment 完美關聯，同時防止在同一個 K8s 命名空間內發生資源命名衝突。
   name: {{ .Release.Name }}-service
   namespace: {{ .Release.Namespace }}
-  # 定義此 Service 本身的身分識別標籤（Labels）
-  # 💡 用意：供 servicemonitor.yaml (Prometheus Operator) 透過 matchLabels 探索並自動採集 /actuator/prometheus 指標
   labels:
-    app: {{ .Release.Name }}  # ✅ 給 Service 本身貼上標籤，讓 ServiceMonitor (servicemonitor.yaml) 可以找到它。
-    release: prometheus-stack # ✅ 讓 Prometheus 監控套件辨識
+    {{- include "spring-boot-demo.labels" . | nindent 4 }}
+    {{- if .Values.serviceMonitor.enabled }}
+    {{- with .Values.serviceMonitor.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- end }}
 spec:
-  # 定義此 Service 應該把流量導向哪些 Pod
+  type: {{ .Values.service.type }}
   selector:
-    # 這裡的標籤必須與 deployment.yaml 中的 Pod Label 相同 👉(spec.template.metadata.labels.app)
-    app: {{ .Release.Name }} # ⚠️ 注意：這是 Service 用來「找 Pod」的規則，不是 Service「自己身上的標籤」
+    {{- include "spring-boot-demo.selectorLabels" . | nindent 4 }}
   ports:
     - name: http
-      protocol: TCP # 傳輸協定類型，預設為 TCP
-      # Service 對外暴露的通訊埠（外部用戶存取的 Port）
+      protocol: TCP
       port: {{ .Values.service.port }}
-      # 目標 Pod 容器內部監聽的通訊埠（Spring Boot 的 Port）
-      targetPort: {{ .Values.service.targetPort }}
-  # 服務類型，由 values.yaml 決定（本地測試設定為 LoadBalancer，會自動綁定至本機的 localhost:8080）
-  type: {{ .Values.service.type }} # LoadBalancer
+      targetPort: http

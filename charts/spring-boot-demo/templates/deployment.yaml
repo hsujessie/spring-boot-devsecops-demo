@@ -1,117 +1,108 @@
-# 宣告 Kubernetes API 版本及資源種類
 apiVersion: apps/v1
-# 在K8s中，用 Deployment 來管理 Pod 的部署、擴展、升級與回滾
 kind: Deployment
 metadata:
-  # 使用 Helm Release 名稱動態命名此 Deployment 資源。
-  # 這樣做能確保在同一個 K8s 命名空間內部署多個相同應用程式時，資源名稱不會產生衝突。
   name: {{ .Release.Name }}
-  # 使用 Helm Release 目標命名空間（對應 helm --namespace 或 Argo CD destination.namespace）
   namespace: {{ .Release.Namespace }}
   labels:
-    # 為此 Deployment 資源本身貼上識別標籤，便於日後進行資源篩選、分類與管理。
-    app: {{ .Release.Name }}
+    {{- include "spring-boot-demo.labels" . | nindent 4 }}
 spec:
-  # Pod 副本數量，由 values.yaml 中的 replicaCount 決定
   replicas: {{ .Values.replicaCount }}
-  # 定義 Deployment 如何找到它所管理的 Pod
   selector:
     matchLabels:
-      app: {{ .Release.Name }}
-  # 定義 Pod 的模板: A pod is used to run a container.
+      {{- include "spring-boot-demo.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        app: {{ .Release.Name }} # 👈 這是 Pod 的身分證
+        {{- include "spring-boot-demo.selectorLabels" . | nindent 8 }}
     spec:
-      # Pod 層級的安全設定（適用於 Pod 內的所有容器）
+      serviceAccountName: {{ include "spring-boot-demo.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automount }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
-        runAsNonRoot: {{ .Values.securityContext.pod.runAsNonRoot }} # 強制要求容器以非 root 用戶身份執行
-        runAsUser: {{ .Values.securityContext.pod.runAsUser }}       # 預設執行用戶的 UID
-        runAsGroup: {{ .Values.securityContext.pod.runAsGroup }}     # 預設執行群組的 GID
-        fsGroup: {{ .Values.securityContext.pod.fsGroup }}           # 掛載磁碟時的擁有者 GID
-      
+        {{- toYaml .Values.securityContext.pod | nindent 8 }}
+      {{- if gt (int .Values.replicaCount) 1 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    {{- include "spring-boot-demo.selectorLabels" . | nindent 20 }}
+                topologyKey: kubernetes.io/hostname
+      {{- end }}
       containers:
-        # ==========================================
-        # 1. Spring Boot 主程式容器
-        # ==========================================
         - name: spring-boot-demo
-          # 使用 values.yaml 中設定的倉庫與動態 Tag（由 CI/CD 自動填入）
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
-            # 宣告容器內部監聽的通訊埠
-          - containerPort: {{ .Values.service.targetPort }}
+            - name: http
+              containerPort: {{ .Values.service.targetPort }}
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "spring-boot-demo.configMapName" . }}
+                optional: false
           env:
-            # 注入 Redis 連線主機名稱，指向 Helm 動態產生的 Redis 服務
-            - name: REDIS_HOST
-              value: "{{ .Release.Name }}-redis-service"
-          
-          # 容器層級的安全設定
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "spring-boot-demo.redisSecretName" . }}
+                  key: {{ include "spring-boot-demo.redisSecretPasswordKey" . }}
+                  optional: false
           securityContext:
-            allowPrivilegeEscalation: {{ .Values.securityContext.container.allowPrivilegeEscalation }} # 禁用特權提升，避免提權漏洞
-            readOnlyRootFilesystem: {{ .Values.securityContext.container.readOnlyRootFilesystem }}     # 啟用唯讀根系統，防止系統檔案被惡意竄改
-            capabilities:
-              drop:
-                # 丟棄所有 Linux 核心特權以降低潛在攻擊面
-                {{- toYaml .Values.securityContext.container.capabilities.drop | nindent 16 }}
-          
-          # 容器資源上限與請求量限制，防止資源洩漏導致節點當機
+            {{- toYaml .Values.securityContext.container | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          
           volumeMounts:
-            # 由於根目錄為唯讀，必須掛載一個暫時的可寫入磁碟到 /tmp，供 Tomcat 與 Spring Boot 寫入暫存檔
             - name: tmp-volume
               mountPath: /tmp
-          
-          # 存活探針：定時檢測服務是否還活著，若失敗 K8s 會自動重啟此容器
+          startupProbe:
+            httpGet:
+              path: {{ .Values.probes.startup.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.probes.startup.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
           livenessProbe:
             httpGet:
-              path: /
-              port: {{ .Values.service.targetPort }}
-            initialDelaySeconds: 30 # 啟動後 30 秒才開始偵測
-            periodSeconds: 10       # 每 10 秒偵測一次
-          
-          # 就緒探針：定時檢測服務是否已準備好接收流量，若失敗會將 Pod 從 Service 中剔除，避免用戶連到啟動中的網頁
+              path: {{ .Values.probes.liveness.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
           readinessProbe:
             httpGet:
-              path: /
-              port: {{ .Values.service.targetPort }}
-            initialDelaySeconds: 15 # 啟動後 15 秒開始偵測
-            periodSeconds: 5        # 每 5 秒偵測一次
-
-        # ==========================================
-        # 2. Tunnel Sidecar Container (自動外網穿透)
-        # ==========================================
+              path: {{ .Values.probes.readiness.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+        {{- if .Values.tunnel.enabled }}
         - name: tunnel
-          # 使用 alpine/git 作為基礎映像檔，因其已預裝 ssh 客戶端
-          image: alpine/git:latest
+          image: "{{ .Values.tunnel.image.repository }}:{{ .Values.tunnel.image.tag }}"
+          imagePullPolicy: {{ .Values.tunnel.image.pullPolicy }}
           command: ["/bin/sh", "-c"]
           args:
-            # 執行反向 SSH 隧道連線，將流量穿透轉發至同 Pod 共享網路的 127.0.0.1:8080
-            # -o StrictHostKeyChecking=no: 忽略未知金鑰警告
-            # -o UserKnownHostsFile=/dev/null: 將主機憑證丟棄，避免在唯讀系統中寫入 ~/.ssh/known_hosts 失敗
-            - "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -p 443 -R 80:127.0.0.1:8080 free.pinggy.io"
+            - "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -p 443 -R 80:127.0.0.1:{{ .Values.service.targetPort }} free.pinggy.io"
           env:
-            # 將 SSH 的 HOME 目錄指向可寫入的 /tmp，供 SSH 客戶端載入暫存憑證與設定
             - name: HOME
               value: /tmp
+          resources:
+            {{- toYaml .Values.tunnel.resources | nindent 12 }}
           volumeMounts:
-            # 掛載暫時可寫入磁碟至 /tmp
             - name: tmp-volume
               mountPath: /tmp
           securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            # 必須使用內建的非 root 安全用戶 nobody (UID: 65534)，以符合 pod-level 的 runAsNonRoot 規範
-            runAsUser: 65534
-            runAsGroup: 65534
-            capabilities:
-              drop:
-                - ALL
-      
+            {{- toYaml .Values.tunnel.securityContext | nindent 12 }}
+        {{- end }}
       volumes:
-        # 定義一個 emptyDir 類型的記憶體暫存磁碟，供兩個容器掛載至 /tmp 使用
         - name: tmp-volume
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 64Mi
