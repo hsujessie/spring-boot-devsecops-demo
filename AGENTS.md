@@ -7,7 +7,7 @@
 ## 1. 專案目標與技術棧
 
 - **演進目標**：將既有 `spring-boot-demo` 從 v1 腳本部署，演進為 v2 宣告式 GitOps 架構。
-- **既有應用**：Spring Boot 4.1.0 / Java 26 REST API（以專案 `pom.xml` 與 Maven Wrapper `./mvnw` 為準）。
+- **既有應用**：Spring Boot 4.1.4 / Java 26 REST API（以專案 `pom.xml` 與 Maven Wrapper `./mvnw` 為準）。
 - **本機叢集環境**：macOS Apple Silicon（`linux/arm64`）上的 **OrbStack Kubernetes**。
 - **交付與資安工具鏈**：
   - 容器：Multi-stage `Dockerfile`（非 root 執行、相容 `linux/arm64`）。

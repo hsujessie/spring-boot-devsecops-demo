@@ -8,6 +8,10 @@ metadata:
     {{- include "spring-boot-demo.redisLabels" . | nindent 4 }}
 spec:
   replicas: 1
+  {{- if .Values.redis.persistence.enabled }}
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       {{- include "spring-boot-demo.redisSelectorLabels" . | nindent 6 }}
@@ -36,6 +40,9 @@ spec:
               umask 077
               escaped=$(printf '%s' "$REDIS_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')
               printf 'requirepass "%s"\n' "$escaped" > /tmp/redis.conf
+              {{- if .Values.redis.persistence.enabled }}
+              printf '%s\n' 'appendonly yes' 'appendfsync everysec' >> /tmp/redis.conf
+              {{- end }}
               exec redis-server /tmp/redis.conf --dir /data --port {{ .Values.redis.service.port }}
           ports:
             - name: redis
@@ -79,8 +86,13 @@ spec:
             failureThreshold: 3
       volumes:
         - name: redis-data
+          {{- if .Values.redis.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-redis-data
+          {{- else }}
           emptyDir:
             sizeLimit: 256Mi
+          {{- end }}
         - name: redis-tmp
           emptyDir:
             sizeLimit: 16Mi
@@ -101,4 +113,26 @@ spec:
       protocol: TCP
       port: {{ .Values.redis.service.port }}
       targetPort: redis
+{{- if .Values.redis.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-redis-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spring-boot-demo.redisLabels" . | nindent 4 }}
+  annotations:
+    # Preserve counter data if the Redis workload or Argo CD Application is removed.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.redis.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ required "redis.persistence.size is required when persistence is enabled" .Values.redis.persistence.size | quote }}
+{{- end }}
 {{- end }}

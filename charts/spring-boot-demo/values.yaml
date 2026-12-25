@@ -77,6 +77,11 @@ redis:
   service:
     type: ClusterIP
     port: 6379
+  persistence:
+    enabled: false
+    # An empty storage class uses the cluster default.
+    storageClassName: ""
+    size: 256Mi
   # Required when redis.enabled is false (Fail-Fast if omitted).
   external:
     host: ""

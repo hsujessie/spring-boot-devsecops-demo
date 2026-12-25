@@ -54,7 +54,11 @@ jobs:
           version: "v3.16.2"
 
       - name: 5. Helm Lint
-        run: helm lint --strict charts/spring-boot-demo
+        run: |
+          set -euo pipefail
+          helm lint --strict charts/spring-boot-demo
+          helm lint --strict charts/spring-boot-demo \
+            -f gitops/apps/spring-boot-demo/values-orbstack.yaml
 
       - name: 6. Install KubeLinter (v0.8.3 ARM64)
         run: |
@@ -81,12 +85,26 @@ jobs:
           # Optional Pinggy tunnel sidecar variant
           helm template spring-boot-demo charts/spring-boot-demo \
             --set tunnel.enabled=true | kube-linter lint -
+          # Render the OrbStack environment once for both Kubernetes configuration checks.
+          helm template spring-boot-demo charts/spring-boot-demo \
+            --namespace spring-boot-demo \
+            -f gitops/apps/spring-boot-demo/values-orbstack.yaml \
+            > "${RUNNER_TEMP}/spring-boot-demo-orbstack.yaml"
+          kube-linter lint "${RUNNER_TEMP}/spring-boot-demo-orbstack.yaml"
 
       - name: 8. Helm Chart Config Scan (Trivy config — CRITICAL Gate)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           scan-type: "config"
           scan-ref: "charts/spring-boot-demo"
+          severity: "CRITICAL"
+          exit-code: "1"
+
+      - name: OrbStack Manifest Scan (Trivy config — CRITICAL Gate)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          scan-type: "config"
+          scan-ref: "${{ runner.temp }}/spring-boot-demo-orbstack.yaml"
           severity: "CRITICAL"
           exit-code: "1"
 
@@ -147,11 +165,58 @@ jobs:
           severity: "CRITICAL"
           exit-code: "1"
 
-      - name: 15. Save Verified ARM64 Image Archive (main push only)
+      - name: 15. Smoke Test Spring Boot API with Redis
+        run: |
+          set -euo pipefail
+          smoke_network="spring-boot-smoke-$(openssl rand -hex 8)"
+          redis_container="${smoke_network}-redis"
+          app_container="${smoke_network}-app"
+          cleanup() {
+            docker rm -f -v "${app_container}" "${redis_container}" >/dev/null 2>&1 || true
+            docker network rm "${smoke_network}" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          REDIS_PASSWORD="$(openssl rand -hex 16)"
+          if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+            echo "::add-mask::${REDIS_PASSWORD}"
+          fi
+          export REDIS_PASSWORD
+          docker network create "${smoke_network}" >/dev/null
+          docker run -d --name "${redis_container}" --network "${smoke_network}" \
+            --network-alias redis --env REDIS_PASSWORD redis:7.4-alpine \
+            sh -eu -c 'umask 077; printf "requirepass %s\n" "$REDIS_PASSWORD" > /tmp/smoke.conf; exec redis-server /tmp/smoke.conf' >/dev/null
+          docker run -d --name "${app_container}" --network "${smoke_network}" \
+            --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges \
+            --publish 127.0.0.1::8080 \
+            --env REDIS_HOST=redis --env REDIS_PORT=6379 --env REDIS_PASSWORD \
+            "${IMAGE_REF}" >/dev/null
+
+          app_url="http://$(docker port "${app_container}" 8080/tcp)"
+          readiness_url="${app_url}/actuator/health/readiness"
+          if ! curl --fail --silent --max-time 3 \
+            --retry 45 --retry-all-errors --retry-delay 1 --retry-max-time 60 \
+            --output /dev/null "${readiness_url}"; then
+            echo 'ERROR: Application did not become ready with authenticated Redis.' >&2
+            exit 1
+          fi
+
+          for expected_count in 1 2; do
+            response=$(curl --fail --silent --show-error --max-time 5 \
+              --write-out '\n%{http_code}' "${app_url}/")
+            expected_response=$(printf '本站累計造訪次數：%s\n200' "${expected_count}")
+            if [[ "${response}" != "${expected_response}" ]]; then
+              echo "ERROR: Expected GET / to return HTTP 200 and visit count ${expected_count}." >&2
+              exit 1
+            fi
+          done
+          echo 'Readiness succeeded. GET / returned HTTP 200 with visit counts 1 and 2.'
+
+      - name: 16. Save Verified ARM64 Image Archive (main push only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker save -o /tmp/spring-boot-demo-arm64.tar "${IMAGE_REF}"
 
-      - name: 16. Upload Verified ARM64 Image Artifact (main push only)
+      - name: 17. Upload Verified ARM64 Image Artifact (main push only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
