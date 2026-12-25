@@ -9,6 +9,8 @@
 #   1. Namespace `spring-boot-demo` created manually (`CreateNamespace=false`).
 #   2. Secret `spring-boot-demo-redis-secret` (key: `redis-password`) created manually in `spring-boot-demo`.
 #   3. `kube-prometheus-stack` installed in `monitoring` Namespace (provides `ServiceMonitor` CRD).
+#   4. OrbStack `local-path` StorageClass available for the Redis data claim.
+#   5. Updated AppProject permits PersistentVolumeClaim before syncing this configuration.
 
 replicaCount: 2
 
@@ -21,6 +23,11 @@ image:
 # Public GHCR package requires no imagePullSecrets.
 # If switched to private in the future, create `ghcr-pull-secret` manually and reference it here.
 imagePullSecrets: []
+
+redis:
+  persistence:
+    enabled: true
+    storageClassName: local-path
 
 # Keep Chart default `serviceMonitor.enabled: true` (requires `kube-prometheus-stack` CRD).
 serviceMonitor:

@@ -12,6 +12,8 @@ spec:
       {{- include "spring-boot-demo.selectorLabels" . | nindent 6 }}
   template:
     metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
       labels:
         {{- include "spring-boot-demo.selectorLabels" . | nindent 8 }}
     spec:
