@@ -108,11 +108,11 @@ jobs:
           severity: "CRITICAL"
           exit-code: "1"
 
-      - name: 9. Set up JDK 26
+      - name: 9. Set up Azul Zulu JDK 26
         uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
         with:
           java-version: "26"
-          distribution: "temurin"
+          distribution: "zulu"
           cache: "maven"
 
       - name: 10. Run Spring Boot Build & Unit Tests
